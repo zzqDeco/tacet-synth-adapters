@@ -1,0 +1,16 @@
+[package]
+name = "tacet-adapter-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Sandboxed WebAssembly DSP synthesizer adapter for Tacet Synth Protocol (TSP v1)"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tsp-sdk.workspace = true
+wasmi.workspace = true

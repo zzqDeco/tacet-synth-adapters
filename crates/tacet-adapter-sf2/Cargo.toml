@@ -1,0 +1,16 @@
+[package]
+name = "tacet-adapter-sf2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Out-of-process SoundFont (.sf2) synthesizer adapter for Tacet Synth Protocol (TSP v1)"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rustysynth.workspace = true
+tsp-sdk.workspace = true

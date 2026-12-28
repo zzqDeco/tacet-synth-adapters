@@ -1,0 +1,8 @@
+protocol_version = 1
+id = "sf2"
+display_name = "SoundFont (.sf2)"
+executable = "tacet-adapter-sf2"
+file_extensions = ["sf2"]
+supports_offline_render = true
+supports_system_targets = true
+supports_editor_gui = false
