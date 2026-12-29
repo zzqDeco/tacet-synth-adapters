@@ -1,0 +1,251 @@
+(module
+  (import "tacet_dsp" "sin_f32" (func $sin (param f32) (result f32)))
+  (import "tacet_dsp" "exp_f32" (func $exp (param f32) (result f32)))
+  (import "tacet_dsp" "pow2_f32" (func $pow2 (param f32) (result f32)))
+
+  (memory (export "memory") 2)
+
+  (func (export "tacet_synth_left_ptr") (result i32) i32.const 0)
+  (func (export "tacet_synth_right_ptr") (result i32) i32.const 16384)
+
+  (func (export "tacet_synth_init") (param $sr f32)
+    (local $i i32)
+    (f32.store (i32.const 32832) (f32.max (local.get $sr) (f32.const 8000.0)))
+    (i32.store (i32.const 32836) (i32.const 0))
+    (local.set $i (i32.const 0))
+    (loop $clr_ped
+      (i32.store (i32.add (i32.const 32768) (i32.mul (local.get $i) (i32.const 4))) (i32.const 0))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br_if $clr_ped (i32.lt_u (local.get $i) (i32.const 16)))
+    )
+    (local.set $i (i32.const 0))
+    (loop $clr_v
+      (i32.store (i32.add (i32.const 33024) (i32.mul (local.get $i) (i32.const 64))) (i32.const 0))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br_if $clr_v (i32.lt_u (local.get $i) (i32.const 24)))
+    )
+  )
+
+  (func (export "tacet_synth_note_on") (param $ch i32) (param $midi i32) (param $vel i32)
+    (local $i i32)
+    (local $base i32)
+    (local $slot i32)
+    (local $vel_norm f32)
+    (local $freq f32)
+
+    (local.set $slot (i32.const -1))
+    (local.set $i (i32.const 0))
+    (block $found
+      (loop $scan
+        (local.set $base (i32.add (i32.const 33024) (i32.mul (local.get $i) (i32.const 64))))
+        (if (i32.eqz (i32.load (local.get $base)))
+          (then
+            (local.set $slot (local.get $i))
+            (br $found)
+          )
+        )
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br_if $scan (i32.lt_u (local.get $i) (i32.const 24)))
+      )
+    )
+    (if (i32.lt_s (local.get $slot) (i32.const 0))
+      (then
+        (local.set $slot (i32.load (i32.const 32836)))
+        (i32.store (i32.const 32836) (i32.rem_u (i32.add (local.get $slot) (i32.const 1)) (i32.const 24)))
+      )
+    )
+
+    (local.set $base (i32.add (i32.const 33024) (i32.mul (local.get $slot) (i32.const 64))))
+    (local.set $vel_norm
+      (f32.div (f32.max (f32.const 1.0) (f32.convert_i32_s (local.get $vel))) (f32.const 127.0)))
+    (local.set $freq
+      (f32.mul (f32.const 440.0)
+        (call $pow2 (f32.div (f32.sub (f32.convert_i32_s (local.get $midi)) (f32.const 69.0)) (f32.const 12.0)))))
+
+    (i32.store (local.get $base) (i32.const 1))
+    (i32.store (i32.add (local.get $base) (i32.const 4)) (i32.and (local.get $ch) (i32.const 15)))
+    (i32.store (i32.add (local.get $base) (i32.const 8)) (local.get $midi))
+    (i32.store (i32.add (local.get $base) (i32.const 12)) (i32.const 0))
+    (i32.store (i32.add (local.get $base) (i32.const 16)) (i32.const 0))
+    (f32.store (i32.add (local.get $base) (i32.const 20)) (local.get $freq))
+    (f32.store (i32.add (local.get $base) (i32.const 24)) (f32.mul (f32.const 0.16) (local.get $vel_norm)))
+    (f32.store (i32.add (local.get $base) (i32.const 32)) (f32.const 0.0))
+    (f32.store (i32.add (local.get $base) (i32.const 36)) (f32.const 0.0))
+    (f32.store (i32.add (local.get $base) (i32.const 40)) (f32.const 0.0))
+  )
+
+  (func (export "tacet_synth_note_off") (param $ch i32) (param $midi i32)
+    (local $i i32)
+    (local $base i32)
+    (local $c i32)
+    (local $ped i32)
+    (local.set $c (i32.and (local.get $ch) (i32.const 15)))
+    (local.set $ped (i32.load (i32.add (i32.const 32768) (i32.mul (local.get $c) (i32.const 4)))))
+    (local.set $i (i32.const 0))
+    (loop $scan
+      (local.set $base (i32.add (i32.const 33024) (i32.mul (local.get $i) (i32.const 64))))
+      (if (i32.and
+            (i32.and
+              (i32.ne (i32.load (local.get $base)) (i32.const 0))
+              (i32.eq (i32.load (i32.add (local.get $base) (i32.const 4))) (local.get $c)))
+            (i32.and
+              (i32.eq (i32.load (i32.add (local.get $base) (i32.const 8))) (local.get $midi))
+              (i32.eqz (i32.load (i32.add (local.get $base) (i32.const 12))))))
+        (then
+          (if (i32.ne (local.get $ped) (i32.const 0))
+            (then (i32.store (i32.add (local.get $base) (i32.const 16)) (i32.const 1)))
+            (else
+              (i32.store (i32.add (local.get $base) (i32.const 12)) (i32.const 1))
+              (f32.store (i32.add (local.get $base) (i32.const 36)) (f32.const 0.0))
+            )
+          )
+        )
+      )
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br_if $scan (i32.lt_u (local.get $i) (i32.const 24)))
+    )
+  )
+
+  (func (export "tacet_synth_control_change") (param $ch i32) (param $cc i32) (param $val i32)
+    (local $c i32)
+    (local $down i32)
+    (local $i i32)
+    (local $base i32)
+    (if (i32.ne (local.get $cc) (i32.const 64)) (then (return)))
+    (local.set $c (i32.and (local.get $ch) (i32.const 15)))
+    (local.set $down (i32.ge_s (local.get $val) (i32.const 64)))
+    (i32.store (i32.add (i32.const 32768) (i32.mul (local.get $c) (i32.const 4))) (local.get $down))
+    (if (i32.eqz (local.get $down))
+      (then
+        (local.set $i (i32.const 0))
+        (loop $rel
+          (local.set $base (i32.add (i32.const 33024) (i32.mul (local.get $i) (i32.const 64))))
+          (if (i32.and
+                (i32.and
+                  (i32.ne (i32.load (local.get $base)) (i32.const 0))
+                  (i32.eq (i32.load (i32.add (local.get $base) (i32.const 4))) (local.get $c)))
+                (i32.ne (i32.load (i32.add (local.get $base) (i32.const 16))) (i32.const 0)))
+            (then
+              (i32.store (i32.add (local.get $base) (i32.const 16)) (i32.const 0))
+              (i32.store (i32.add (local.get $base) (i32.const 12)) (i32.const 1))
+              (f32.store (i32.add (local.get $base) (i32.const 36)) (f32.const 0.0))
+            )
+          )
+          (local.set $i (i32.add (local.get $i) (i32.const 1)))
+          (br_if $rel (i32.lt_u (local.get $i) (i32.const 24)))
+        )
+      )
+    )
+  )
+
+  (func (export "tacet_synth_all_notes_off")
+    (local $i i32)
+    (local $base i32)
+    (local.set $i (i32.const 0))
+    (loop $clr_ped
+      (i32.store (i32.add (i32.const 32768) (i32.mul (local.get $i) (i32.const 4))) (i32.const 0))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br_if $clr_ped (i32.lt_u (local.get $i) (i32.const 16)))
+    )
+    (local.set $i (i32.const 0))
+    (loop $rel_all
+      (local.set $base (i32.add (i32.const 33024) (i32.mul (local.get $i) (i32.const 64))))
+      (if (i32.ne (i32.load (local.get $base)) (i32.const 0))
+        (then
+          (i32.store (i32.add (local.get $base) (i32.const 16)) (i32.const 0))
+          (i32.store (i32.add (local.get $base) (i32.const 12)) (i32.const 1))
+        )
+      )
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br_if $rel_all (i32.lt_u (local.get $i) (i32.const 24)))
+    )
+  )
+
+  ;; Warm Drawbar Organ (8' + 4' + 2-2/3' + 2')
+  (func (export "tacet_synth_render") (param $frames i32)
+    (local $f i32)
+    (local $v i32)
+    (local $base i32)
+    (local $dt f32)
+    (local $tau f32)
+    (local $sum f32)
+    (local $age f32)
+    (local $rel_sec f32)
+    (local $env f32)
+    (local $freq f32)
+    (local $p f32)
+
+    (if (i32.gt_s (local.get $frames) (i32.const 4096))
+      (then (local.set $frames (i32.const 4096))))
+    (local.set $dt (f32.div (f32.const 1.0) (f32.load (i32.const 32832))))
+    (local.set $tau (f32.const 6.2831855))
+
+    (local.set $f (i32.const 0))
+    (loop $frame_loop
+      (if (i32.ge_s (local.get $f) (local.get $frames)) (then (return)))
+      (local.set $sum (f32.const 0.0))
+
+      (local.set $v (i32.const 0))
+      (loop $voice_loop
+        (local.set $base (i32.add (i32.const 33024) (i32.mul (local.get $v) (i32.const 64))))
+        (if (i32.ne (i32.load (local.get $base)) (i32.const 0))
+          (then
+            (local.set $age (f32.add (f32.load (i32.add (local.get $base) (i32.const 32))) (local.get $dt)))
+            (f32.store (i32.add (local.get $base) (i32.const 32)) (local.get $age))
+            (local.set $env (f32.const 1.0))
+            (if (i32.ne (i32.load (i32.add (local.get $base) (i32.const 12))) (i32.const 0))
+              (then
+                (local.set $rel_sec (f32.add (f32.load (i32.add (local.get $base) (i32.const 36))) (local.get $dt)))
+                (f32.store (i32.add (local.get $base) (i32.const 36)) (local.get $rel_sec))
+                (if (f32.gt (local.get $rel_sec) (f32.const 0.14))
+                  (then
+                    (i32.store (local.get $base) (i32.const 0))
+                    (local.set $env (f32.const 0.0))
+                  )
+                  (else
+                    (local.set $env (call $exp (f32.mul (local.get $rel_sec) (f32.const -32.0))))
+                  )
+                )
+              )
+            )
+            (if (f32.gt (local.get $env) (f32.const 0.0))
+              (then
+                (local.set $env
+                  (f32.mul (local.get $env)
+                    (f32.mul
+                      (f32.min (f32.const 1.0) (f32.div (local.get $age) (f32.const 0.008)))
+                      (f32.load (i32.add (local.get $base) (i32.const 24))))))
+                (local.set $freq (f32.load (i32.add (local.get $base) (i32.const 20))))
+                (local.set $p (f32.add (f32.load (i32.add (local.get $base) (i32.const 40)))
+                                       (f32.mul (local.get $tau) (f32.mul (local.get $freq) (local.get $dt)))))
+                (if (f32.ge (local.get $p) (local.get $tau))
+                  (then (local.set $p (f32.sub (local.get $p) (local.get $tau)))))
+                (f32.store (i32.add (local.get $base) (i32.const 40)) (local.get $p))
+
+                (local.set $sum
+                  (f32.add (local.get $sum)
+                    (f32.mul (local.get $env)
+                      (f32.add
+                        (f32.add
+                          (call $sin (local.get $p))
+                          (f32.mul (f32.const 0.45) (call $sin (f32.mul (local.get $p) (f32.const 2.0)))))
+                        (f32.add
+                          (f32.mul (f32.const 0.22) (call $sin (f32.mul (local.get $p) (f32.const 3.0))))
+                          (f32.mul (f32.const 0.14) (call $sin (f32.mul (local.get $p) (f32.const 4.0)))))))))
+              )
+            )
+          )
+        )
+        (local.set $v (i32.add (local.get $v) (i32.const 1)))
+        (br_if $voice_loop (i32.lt_u (local.get $v) (i32.const 24)))
+      )
+
+      (local.set $sum (f32.div (local.get $sum) (f32.add (f32.const 1.0) (f32.mul (f32.abs (local.get $sum)) (f32.const 0.45)))))
+      (f32.store (i32.mul (local.get $f) (i32.const 4)) (local.get $sum))
+      (f32.store (i32.add (i32.const 16384) (i32.mul (local.get $f) (i32.const 4))) (local.get $sum))
+
+      (local.set $f (i32.add (local.get $f) (i32.const 1)))
+      (br $frame_loop)
+    )
+  )
+)

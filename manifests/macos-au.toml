@@ -1,0 +1,8 @@
+protocol_version = 1
+id = "macos-au"
+display_name = "macOS AudioUnit"
+executable = "tacet-adapter-au"
+file_extensions = []
+supports_offline_render = true
+supports_system_targets = true
+supports_editor_gui = false
